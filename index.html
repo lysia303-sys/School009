@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ប្រព័ន្ធគ្រប់គ្រងថ្នាក់រៀន - Classroom Manager</title>
+  <link rel="icon" type="image/png" href="./assets/school_logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header Banner -->
+    <header class="app-header">
+      <button id="mobileMenuBtn" class="mobile-menu-btn" aria-label="បើកម៉ឺនុយ">☰</button>
+      <div class="banner-wrap">
+        <img src="./assets/banner.png" alt="Classroom Management System" class="banner-img" onerror="this.style.display='none'" />
+        <div class="banner-fallback">
+          <img src="./assets/school_logo.png" alt="Logo" class="fallback-logo" />
+          <div>
+            <h1>ប្រព័ន្ធគ្រប់គ្រងថ្នាក់រៀន</h1>
+            <p>Classroom Management System &amp; Cloud Sync</p>
+          </div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="cloudBadge" class="cloud-badge offline">រក្សាទុកក្នុងម៉ាស៊ីន</span>
+        <button id="headerSyncBtn" class="btn btn-primary btn-sm">☁ Sync</button>
+      </div>
+    </header>
+
+    <!-- Body -->
+    <div class="app-body">
+      <!-- Sidebar -->
+      <aside id="sidebar" class="sidebar">
+        <nav class="nav-list">
+          <button class="nav-btn active" data-page="dashboard">🏠 ផ្ទាំងដើម</button>
+          <button class="nav-btn" data-page="students">👥 គ្រប់គ្រងសិស្ស</button>
+          <button class="nav-btn" data-page="attendance">✅ វត្តមានសិស្ស</button>
+          <button class="nav-btn" data-page="scores">🏆 ពិន្ទុ និងចំណាត់ថ្នាក់</button>
+          <button class="nav-btn" data-page="timetable">📅 កាលវិភាគ</button>
+          <button class="nav-btn" data-page="reports">📊 របាយការណ៍</button>
+          <button class="nav-btn" data-page="settings">⚙️ ការកំណត់</button>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="ver-title">Classroom Manager Web</div>
+          <div class="ver-sub">Version 1.0.0 · Supabase Sync</div>
+        </div>
+      </aside>
+
+      <!-- Main Content -->
+      <main class="main-content">
+        <!-- 1. DASHBOARD -->
+        <section id="page-dashboard" class="page active">
+          <div class="page-header">
+            <h2>ស្ថិតិសង្ខេប</h2>
+            <div class="toolbar-inline">
+              <label for="dashClassSelect">ជ្រើសរើសថ្នាក់ :</label>
+              <select id="dashClassSelect"></select>
+              <button id="dashRefreshBtn" class="btn btn-outline">↻ ធ្វើបច្ចុប្បន្នភាព</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card blue">
+              <div class="stat-icon">👥</div>
+              <div>
+                <div id="dashTotal" class="stat-num">0</div>
+                <div class="stat-label">ចំនួនសិស្សសរុប</div>
+              </div>
+            </div>
+            <div class="stat-card green">
+              <div class="stat-icon">✔</div>
+              <div>
+                <div id="dashPresent" class="stat-num">0</div>
+                <div class="stat-label">មានវត្តមាន</div>
+              </div>
+            </div>
+            <div class="stat-card red">
+              <div class="stat-icon">✖</div>
+              <div>
+                <div id="dashAbsent" class="stat-num">0</div>
+                <div class="stat-label">អវត្តមាន</div>
+              </div>
+            </div>
+            <div class="stat-card purple">
+              <div class="stat-icon">🏆</div>
+              <div>
+                <div id="dashAvg" class="stat-num">0.0</div>
+                <div class="stat-label">មធ្យមភាគ (%)</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="split-grid">
+            <div class="panel">
+              <div id="dashTableTitle" class="panel-header">បញ្ជីសិស្ស</div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:52px">ល.រ</th>
+                      <th>ឈ្មោះសិស្ស</th>
+                      <th style="width:72px">ភេទ</th>
+                      <th style="width:120px">ស្ថានភាព</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashStudentBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">ក្រាហ្វិកសង្ខេប</div>
+              <div class="chart-wrap">
+                <canvas id="dashChart" width="460" height="290"></canvas>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. STUDENTS -->
+        <section id="page-students" class="page">
+          <div class="page-header">
+            <h2>គ្រប់គ្រងបញ្ជីឈ្មោះសិស្ស <span id="stuCountBadge" class="muted-count">(សរុប: 0 នាក់)</span></h2>
+          </div>
+
+          <div class="toolbar-box">
+            <div class="toolbar-row">
+              <input id="stuSearchInput" type="text" placeholder="ស្វែងរកឈ្មោះ ឬអត្តលេខ..." />
+              <label for="stuClassFilter">ថ្នាក់ :</label>
+              <select id="stuClassFilter"></select>
+              <label for="stuGenderFilter">ភេទ :</label>
+              <select id="stuGenderFilter">
+                <option value="ទាំងអស់">ទាំងអស់</option>
+                <option value="ប្រុស">ប្រុស</option>
+                <option value="ស្រី">ស្រី</option>
+              </select>
+            </div>
+            <div class="toolbar-row">
+              <button id="addStudentBtn" class="btn btn-primary">+ បន្ថែមសិស្ស</button>
+              <button id="exportStudentsBtn" class="btn btn-outline">⬇ នាំចេញ CSV</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ល.រ</th>
+                    <th>អត្តលេខ</th>
+                    <th>ឈ្មោះខ្មែរ</th>
+                    <th>ឈ្មោះឡាតាំង</th>
+                    <th>ភេទ</th>
+                    <th>ថ្ងៃកំណើត</th>
+                    <th>ទីកន្លែងកំណើត</th>
+                    <th>ថ្នាក់</th>
+                    <th>ទូរស័ព្ទ</th>
+                    <th>ឪពុក (មុខរបរ)</th>
+                    <th>ម្តាយ (មុខរបរ)</th>
+                    <th>អាសយដ្ឋាន</th>
+                    <th>សកម្មភាព</th>
+                  </tr>
+                </thead>
+                <tbody id="stuTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. ATTENDANCE -->
+        <section id="page-attendance" class="page">
+          <div class="page-header">
+            <h2>គ្រប់គ្រងវត្តមានសិស្សប្រចាំថ្ងៃ</h2>
+          </div>
+
+          <div class="toolbar-box">
+            <div class="toolbar-row">
+              <label for="attDateInput">កាលបរិច្ឆេទ :</label>
+              <input id="attDateInput" type="date" />
+              <label for="attClassSelect">ថ្នាក់ :</label>
+              <select id="attClassSelect"></select>
+              <div class="spacer"></div>
+              <button id="attAllPresentBtn" class="btn btn-soft-green">វត្តមានទាំងអស់</button>
+              <button id="attAllAbsentBtn" class="btn btn-soft-red">អវត្តមានទាំងអស់</button>
+              <button id="attSaveBtn" class="btn btn-primary">💾 រក្សាទុកវត្តមាន</button>
+              <button id="attExportBtn" class="btn btn-outline">⬇ នាំចេញ CSV</button>
+            </div>
+          </div>
+
+          <div class="summary-strip">
+            <span id="attTotalStat" class="text-blue">សរុប: 0 នាក់</span>
+            <span id="attPresentStat" class="text-green">មានវត្តមាន: 0 នាក់</span>
+            <span id="attAbsentStat" class="text-red">អវត្តមាន: 0 នាក់</span>
+            <span id="attPermStat" class="text-amber">ច្បាប់: 0 នាក់</span>
+            <span id="attSaveStatus" class="save-indicator"></span>
+          </div>
+
+          <div class="panel">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:50px">ល.រ</th>
+                    <th style="width:95px">អត្តលេខ</th>
+                    <th>ឈ្មោះសិស្ស</th>
+                    <th style="width:65px">ភេទ</th>
+                    <th style="width:285px">ស្ថានភាពវត្តមាន</th>
+                    <th>មូលហេតុ / ចំណាំ</th>
+                  </tr>
+                </thead>
+                <tbody id="attTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. SCORES -->
+        <section id="page-scores" class="page">
+          <div class="page-header">
+            <h2>គ្រប់គ្រងពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស</h2>
+          </div>
+
+          <div class="toolbar-box">
+            <div class="toolbar-row">
+              <label for="scoreClassSelect">ថ្នាក់ :</label>
+              <select id="scoreClassSelect"></select>
+              <label for="scoreExamSelect">សម័យប្រឡង :</label>
+              <select id="scoreExamSelect">
+                <option value="ខែវិច្ឆិកា">ខែវិច្ឆិកា</option>
+                <option value="ខែធ្នូ">ខែធ្នូ</option>
+                <option value="ខែមករា">ខែមករា</option>
+                <option value="ខែកុម្ភៈ">ខែកុម្ភៈ</option>
+                <option value="ប្រចាំឆមាសទី១">ប្រចាំឆមាសទី១</option>
+                <option value="ប្រចាំឆមាសទី២">ប្រចាំឆមាសទី២</option>
+              </select>
+              <div class="spacer"></div>
+              <button id="scoreExportBtn" class="btn btn-outline">⬇ នាំចេញតារាងពិន្ទុ (CSV)</button>
+            </div>
+          </div>
+
+          <div class="summary-strip">
+            <span id="scoreClassAvg" class="text-purple">មធ្យមភាគថ្នាក់: 0.0</span>
+            <span id="scoreTopVal" class="text-green">ពិន្ទុខ្ពស់បំផុត: 0.0</span>
+            <span id="scorePassRate" class="text-blue">អត្រាជាប់: 0.0%</span>
+          </div>
+
+          <div class="panel">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ល.រ</th>
+                    <th>អត្តលេខ</th>
+                    <th>ឈ្មោះសិស្ស</th>
+                    <th>ភេទ</th>
+                    <th>ខ្មែរ</th>
+                    <th>គណិត</th>
+                    <th>រូប</th>
+                    <th>គីមី</th>
+                    <th>ជីវៈ</th>
+                    <th>ប្រវត្តិ</th>
+                    <th>អង់គ្លេស</th>
+                    <th>សរុប</th>
+                    <th>មធ្យម</th>
+                    <th>ចំណាត់ថ្នាក់</th>
+                    <th>និទ្ទេស</th>
+                    <th>កែប្រែ</th>
+                  </tr>
+                </thead>
+                <tbody id="scoreTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. TIMETABLE -->
+        <section id="page-timetable" class="page">
+          <div class="page-header">
+            <h2>កាលវិភាគបង្រៀន និងរៀនប្រចាំសប្តាហ៍</h2>
+          </div>
+
+          <div class="toolbar-box">
+            <div class="toolbar-row">
+              <label for="ttClassSelect">ថ្នាក់រៀន :</label>
+              <select id="ttClassSelect"></select>
+              <span class="hint-text">💡 ចុចលើប្រអប់ណាមួយដើម្បីកែប្រែមុខវិជ្ជា គ្រូបង្រៀន និងបន្ទប់</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="table-scroll">
+              <table class="data-table timetable-table">
+                <thead>
+                  <tr>
+                    <th style="width:120px">ម៉ោងសិក្សា</th>
+                    <th>ថ្ងៃច័ន្ទ</th>
+                    <th>ថ្ងៃអង្គារ</th>
+                    <th>ថ្ងៃពុធ</th>
+                    <th>ថ្ងៃព្រហស្បតិ៍</th>
+                    <th>ថ្ងៃសុក្រ</th>
+                    <th>ថ្ងៃសៅរ៍</th>
+                  </tr>
+                </thead>
+                <tbody id="ttTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. REPORTS -->
+        <section id="page-reports" class="page">
+          <div class="page-header">
+            <h2>របាយការណ៍ និងស្ថិតិទូទៅ</h2>
+          </div>
+
+          <div class="toolbar-box">
+            <div class="toolbar-row">
+              <label for="repClassSelect">ថ្នាក់ :</label>
+              <select id="repClassSelect"></select>
+              <label for="repExamSelect">សម័យប្រឡង :</label>
+              <select id="repExamSelect">
+                <option value="ខែវិច្ឆិកា">ខែវិច្ឆិកា</option>
+                <option value="ខែធ្នូ">ខែធ្នូ</option>
+                <option value="ប្រចាំឆមាសទី១">ប្រចាំឆមាសទី១</option>
+                <option value="ប្រចាំឆមាសទី២">ប្រចាំឆមាសទី២</option>
+              </select>
+              <div class="spacer"></div>
+              <button id="repExportBtn" class="btn btn-outline">⬇ នាំចេញរបាយការណ៍ (CSV)</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card blue">
+              <div>
+                <div id="repTotalStu" class="stat-num">0</div>
+                <div class="stat-label">សិស្សសរុប</div>
+              </div>
+            </div>
+            <div class="stat-card green">
+              <div>
+                <div id="repAttRate" class="stat-num">0%</div>
+                <div class="stat-label">អត្រាវត្តមានថ្ងៃចុងក្រោយ</div>
+              </div>
+            </div>
+            <div class="stat-card purple">
+              <div>
+                <div id="repClassAvg" class="stat-num">0.0</div>
+                <div class="stat-label">មធ្យមភាគថ្នាក់</div>
+              </div>
+            </div>
+            <div class="stat-card orange">
+              <div>
+                <div id="repGradeA" class="stat-num">0</div>
+                <div class="stat-label">សិស្សនិទ្ទេស A</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="split-grid">
+            <div class="panel">
+              <div class="panel-header">🏆 តារាងកិត្តិយសសិស្សឆ្នើម (Top 10)</div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>ចំណាត់ថ្នាក់</th>
+                      <th>អត្តលេខ</th>
+                      <th>ឈ្មោះសិស្ស</th>
+                      <th>មធ្យមភាគ</th>
+                      <th>និទ្ទេស</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repTopBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">📊 ក្រាហ្វិកបំណែងចែកនិទ្ទេស</div>
+              <div class="chart-wrap">
+                <canvas id="repGradeChart" width="460" height="290"></canvas>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. SETTINGS -->
+        <section id="page-settings" class="page">
+          <div class="page-header">
+            <h2>ការកំណត់ប្រព័ន្ធ និង Cloud Sync</h2>
+          </div>
+
+          <div class="settings-grid">
+            <!-- School Profile -->
+            <div class="card-box">
+              <h3>ព័ត៌មានសាលារៀន និងថ្នាក់រៀន</h3>
+              <div class="form-grid">
+                <label>ឈ្មោះសាលារៀន :</label>
+                <input id="setSchoolName" type="text" />
+                <label>ឆ្នាំសិក្សា :</label>
+                <input id="setAcademicYear" type="text" />
+                <label>គ្រូបន្ទុកថ្នាក់ :</label>
+                <input id="setTeacherName" type="text" />
+                <label>បន្ទប់រៀន :</label>
+                <input id="setRoom" type="text" />
+              </div>
+              <div class="card-actions">
+                <button id="saveSchoolBtn" class="btn btn-primary">💾 រក្សាទុកព័ត៌មានទូទៅ</button>
+              </div>
+            </div>
+
+            <!-- Class Management -->
+            <div class="card-box">
+              <h3>គ្រប់គ្រងបញ្ជីថ្នាក់រៀន</h3>
+              <ul id="setClassList" class="class-list"></ul>
+              <div class="toolbar-row">
+                <input id="newClassInput" type="text" placeholder="ឧ. ថ្នាក់ទី 8A" />
+                <button id="addClassBtn" class="btn btn-primary">+ បន្ថែមថ្នាក់</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cloud Sync Settings -->
+          <div class="card-box">
+            <h3>ការកំណត់ Cloud Sync (Supabase Database)</h3>
+            <p class="hint-text">ភ្ជាប់ជាមួយគម្រោង Supabase តែមួយជាមួយកម្មវិធីកុំព្យូទ័រ ដើម្បី Sync ទិន្នន័យរួមគ្នាគ្រប់ឧបករណ៍។</p>
+            <div class="form-grid">
+              <label>Supabase URL :</label>
+              <input id="sbUrlInput" type="url" placeholder="https://your-project-id.supabase.co" />
+              <label>Supabase Key :</label>
+              <input id="sbKeyInput" type="password" placeholder="Supabase anon / publishable key" />
+            </div>
+            <label class="checkbox-row">
+              <input id="sbAutoSyncChk" type="checkbox" checked />
+              <span>បើកដំណើរការ Auto-Sync ស្វ័យប្រវត្តិ (ពេលបើកទំព័រ និងពេលមានការផ្លាស់ប្តូរទិន្នន័យ)</span>
+            </label>
+            <div id="sbStatusText" class="cloud-info-line">ស្ថានភាព: មិនទាន់បានកំណត់</div>
+            <div class="card-actions wrap">
+              <button id="saveCloudBtn" class="btn btn-primary">💾 រក្សាទុកការកំណត់ Cloud</button>
+              <button id="testCloudBtn" class="btn btn-outline">សាកល្បងតភ្ជាប់</button>
+              <button id="syncNowBtn" class="btn btn-soft-green">☁ Sync ឥឡូវនេះ</button>
+              <button id="resetDemoBtn" class="btn btn-soft-red">↻ ផ្ទុកទិន្នន័យគំរូឡើងវិញ</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Status Bar -->
+    <footer class="status-bar">
+      <span id="liveClock">📅 --</span>
+      <span id="footerStatus">ប្រព័ន្ធដំណើរការធម្មតា</span>
+    </footer>
+  </div>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalTitle">ចំណងជើង</h3>
+        <button id="modalCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
