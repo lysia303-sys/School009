@@ -571,6 +571,30 @@ input:focus, select:focus {
   font-weight: 600;
 }
 
+.addr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.addr-grid .addr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.addr-grid .addr-field span {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.addr-grid .addr-field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 .checkbox-row {
   display: flex;
   align-items: center;
@@ -650,7 +674,7 @@ input:focus, select:focus {
 
 .modal-card {
   width: 100%;
-  max-width: 560px;
+  max-width: 600px;
   max-height: 90vh;
   background: #fff;
   border-radius: 10px;

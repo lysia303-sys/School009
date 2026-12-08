@@ -11,6 +11,7 @@
   let db = null;
   let syncInProgress = false;
   let syncTimer = null;
+  let lastAutoSyncAt = 0;
 
   const utcNowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
   const todayYmd = () => {
@@ -124,18 +125,58 @@
     localStorage.setItem(STORAGE_DB_KEY, JSON.stringify(db));
   }
 
+  const DEFAULT_SUPABASE_URL = 'https://gqqqpzbmskghvupntumd.supabase.co';
+  // បញ្ចូល Supabase anon / publishable key នៅទីនេះ ប្រសិនបើចង់ឱ្យគ្រប់ឧបករណ៍ (ទូរស័ព្ទ) ភ្ជាប់ដោយស្វ័យប្រវត្តិ (ហាមដាក់ service_role key)
+  const DEFAULT_SUPABASE_KEY = '';
+
+  function normalizeSupabaseUrl(url) {
+    return (url || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
+  }
+
   function loadCloudCfg() {
-    const def = { supabase_url: '', supabase_key: '', auto_sync: true, last_sync: '' };
+    const def = { supabase_url: DEFAULT_SUPABASE_URL, supabase_key: DEFAULT_SUPABASE_KEY, auto_sync: true, last_sync: '' };
     try {
       const raw = localStorage.getItem(STORAGE_CFG_KEY);
-      if (raw) return { ...def, ...JSON.parse(raw) };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          ...def,
+          ...parsed,
+          supabase_url: normalizeSupabaseUrl(parsed.supabase_url) || DEFAULT_SUPABASE_URL,
+          supabase_key: (parsed.supabase_key || '').trim() || DEFAULT_SUPABASE_KEY,
+        };
+      }
     } catch (_) {}
     return def;
   }
 
+  function applyCloudCfgFromHash() {
+    const hash = window.location.hash || '';
+    if (!hash.includes('sb_key=')) return false;
+    try {
+      const params = new URLSearchParams(hash.slice(1));
+      const sbKey = (params.get('sb_key') || '').trim();
+      const sbUrl = normalizeSupabaseUrl(params.get('sb_url') || '');
+      if (!sbKey) return false;
+      const cur = loadCloudCfg();
+      saveCloudCfg({
+        ...cur,
+        supabase_url: sbUrl || cur.supabase_url || DEFAULT_SUPABASE_URL,
+        supabase_key: sbKey,
+        auto_sync: true,
+      });
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function saveCloudCfg(cfg) {
     const clean = {
-      supabase_url: (cfg.supabase_url || '').trim().replace(/\/+$/, ''),
+      supabase_url: normalizeSupabaseUrl(cfg.supabase_url),
       supabase_key: (cfg.supabase_key || '').trim(),
       auto_sync: Boolean(cfg.auto_sync),
       last_sync: cfg.last_sync || '',
@@ -248,7 +289,7 @@
   }
 
   async function testCloudConnection() {
-    const url = document.getElementById('sbUrlInput').value.trim().replace(/\/+$/, '');
+    const url = normalizeSupabaseUrl(document.getElementById('sbUrlInput').value);
     const key = document.getElementById('sbKeyInput').value.trim();
     if (!url || !key) {
       alert('សូមបញ្ចូល Supabase URL និង API Key ជាមុនសិន!');
@@ -299,6 +340,10 @@
       for (const tbl of tables) {
         remoteData[tbl] = await fetchAllRemote(cfg.supabase_url, cfg.supabase_key, tbl);
       }
+
+      const isFirstSync = !cfg.last_sync;
+      const remoteHasData = tables.some(t => remoteData[t].some(r => !r.is_deleted));
+      const baselineMs = parseTs(BASELINE_TS);
 
       const deletesByTbl = {};
       tables.forEach(t => { deletesByTbl[t] = {}; });
@@ -352,7 +397,11 @@
           }
 
           if (lRow && !rRow) {
-            pushUpserts[tbl].push({ ...lRow, is_deleted: false, updated_at: lRow.updated_at || utcNowIso() });
+            if (isFirstSync && remoteHasData && lTs <= baselineMs) {
+              pullDeletes[tbl].push(k);
+            } else {
+              pushUpserts[tbl].push({ ...lRow, is_deleted: false, updated_at: lRow.updated_at || utcNowIso() });
+            }
           } else if (rRow && !lRow) {
             if (!rRow.is_deleted) pullUpserts[tbl].push(rRow);
           } else if (lRow && rRow) {
@@ -402,6 +451,7 @@
       saveDb();
 
       const nowStr = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      lastAutoSyncAt = Date.now();
       saveCloudCfg({ ...cfg, last_sync: `${todayYmd()} ${nowStr}` });
       setCloudUiState('online', `☁ Sync រួចរាល់ (${nowStr})`);
 
@@ -604,6 +654,98 @@
   }
 
   /* ======================== 2. STUDENTS ======================== */
+  function formatKhmerAddress(village = '', commune = '', district = '', province = '') {
+    const v = String(village || '').trim();
+    const c = String(commune || '').trim();
+    const d = String(district || '').trim();
+    const p = String(province || '').trim();
+    const parts = [];
+
+    if (v) {
+      if (v.startsWith('ភូមិ')) {
+        const body = v.slice(4).trimStart();
+        if (body) parts.push(`ភូមិ ${body}`);
+      } else {
+        parts.push(`ភូមិ ${v}`);
+      }
+    }
+    if (c) {
+      if (c.startsWith('សង្កាត់')) {
+        parts.push(c);
+      } else if (c.startsWith('ឃុំ')) {
+        const body = c.slice(3).trimStart();
+        if (body) parts.push(`ឃុំ ${body}`);
+      } else {
+        parts.push(`ឃុំ ${c}`);
+      }
+    }
+    if (d) {
+      if (d.startsWith('ខណ្ឌ') || d.startsWith('ក្រុង')) {
+        parts.push(d);
+      } else if (d.startsWith('ស្រុក')) {
+        const body = d.slice(5).trimStart();
+        if (body) parts.push(`ស្រុក ${body}`);
+      } else {
+        parts.push(`ស្រុក ${d}`);
+      }
+    }
+    if (p) {
+      if (p.startsWith('ខេត្ត') || p.startsWith('រាជធានី')) {
+        parts.push(p);
+      } else if (p === 'ភ្នំពេញ') {
+        parts.push('រាជធានីភ្នំពេញ');
+      } else {
+        parts.push(`ខេត្ត ${p}`);
+      }
+    }
+    return parts.join(', ');
+  }
+
+  function parseKhmerAddress(address = '') {
+    const raw = String(address || '').trim();
+    if (!raw) return { village: '', commune: '', district: '', province: '' };
+
+    const chunks = raw.split(',').map(s => s.trim()).filter(Boolean);
+    let village = '', commune = '', district = '', province = '';
+    const unmatched = [];
+
+    for (const part of chunks) {
+      if (part.startsWith('ភូមិ')) {
+        village = part.slice(4).trimStart();
+      } else if (part.startsWith('ឃុំ')) {
+        commune = part.slice(3).trimStart();
+      } else if (part.startsWith('សង្កាត់')) {
+        commune = part;
+      } else if (part.startsWith('ស្រុក')) {
+        district = part.slice(5).trimStart();
+      } else if (part.startsWith('ខណ្ឌ') || part.startsWith('ក្រុង')) {
+        district = part;
+      } else if (part.startsWith('ខេត្ត')) {
+        province = part.slice(5).trimStart();
+      } else if (part.startsWith('រាជធានី')) {
+        province = part;
+      } else {
+        unmatched.push(part);
+      }
+    }
+
+    if (unmatched.length) {
+      if (unmatched.length === 4 && !village && !commune && !district && !province) {
+        [village, commune, district, province] = unmatched;
+      } else if (unmatched.length === 3 && !commune && !district && !province) {
+        [commune, district, province] = unmatched;
+      } else if (unmatched.length === 2 && !district && !province) {
+        [district, province] = unmatched;
+      } else if (!province) {
+        province = unmatched.join(', ');
+      } else if (!village) {
+        village = unmatched.join(', ');
+      }
+    }
+
+    return { village, commune, district, province };
+  }
+
   function nextStudentCode() {
     let max = 0;
     for (const s of db.students) {
@@ -624,7 +766,7 @@
       if (cls !== 'ទាំងអស់' && s.class_name !== cls) return false;
       if (gender !== 'ទាំងអស់' && s.gender !== gender) return false;
       if (q) {
-        const hay = `${s.student_code} ${s.khmer_name} ${s.latin_name} ${s.father_name} ${s.mother_name} ${s.pob}`.toLowerCase();
+        const hay = `${s.student_code} ${s.khmer_name} ${s.latin_name} ${s.father_name} ${s.mother_name} ${s.pob} ${s.address}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -665,6 +807,7 @@
       phone: '', address: '', father_name: '', father_job: '', mother_name: '', mother_job: ''
     };
     const classOpts = db.classes.map(c => `<option value="${escapeHtml(c.name)}" ${c.name === s.class_name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+    const addrParts = parseKhmerAddress(s.address);
 
     const html = `<div class="form-grid">
       <label>អត្តលេខ *</label><input id="mStuCode" value="${escapeHtml(s.student_code)}" />
@@ -679,7 +822,13 @@
       <label>ទីកន្លែងកំណើត</label><input id="mStuPob" value="${escapeHtml(s.pob)}" />
       <label>ថ្នាក់រៀន</label><select id="mStuClass">${classOpts}</select>
       <label>លេខទូរស័ព្ទ</label><input id="mStuPhone" value="${escapeHtml(s.phone)}" />
-      <label>អាសយដ្ឋាន</label><input id="mStuAddr" value="${escapeHtml(s.address)}" />
+      <label style="align-self:start;padding-top:6px;">ទីលំនៅបច្ចុប្បន្ន</label>
+      <div class="addr-grid">
+        <div class="addr-field"><span>ភូមិ</span><input id="mStuVillage" value="${escapeHtml(addrParts.village)}" placeholder="ឈ្មោះភូមិ..." /></div>
+        <div class="addr-field"><span>ឃុំ</span><input id="mStuCommune" value="${escapeHtml(addrParts.commune)}" placeholder="ឃុំ / សង្កាត់..." /></div>
+        <div class="addr-field"><span>ស្រុក</span><input id="mStuDistrict" value="${escapeHtml(addrParts.district)}" placeholder="ស្រុក / ខណ្ឌ..." /></div>
+        <div class="addr-field"><span>ខេត្ត</span><input id="mStuProvince" value="${escapeHtml(addrParts.province)}" placeholder="ខេត្ត / រាជធានី..." /></div>
+      </div>
       <label>ឈ្មោះឪពុក</label><input id="mStuFName" value="${escapeHtml(s.father_name)}" />
       <label>មុខរបរឪពុក</label><input id="mStuFJob" value="${escapeHtml(s.father_job)}" />
       <label>ឈ្មោះម្តាយ</label><input id="mStuMName" value="${escapeHtml(s.mother_name)}" />
@@ -712,7 +861,12 @@
             pob: document.getElementById('mStuPob').value.trim(),
             class_name: newClass,
             phone: document.getElementById('mStuPhone').value.trim(),
-            address: document.getElementById('mStuAddr').value.trim(),
+            address: formatKhmerAddress(
+              document.getElementById('mStuVillage').value,
+              document.getElementById('mStuCommune').value,
+              document.getElementById('mStuDistrict').value,
+              document.getElementById('mStuProvince').value
+            ),
             father_name: document.getElementById('mStuFName').value.trim(),
             father_job: document.getElementById('mStuFJob').value.trim(),
             mother_name: document.getElementById('mStuMName').value.trim(),
@@ -765,7 +919,6 @@
   window.__delStudent = (code) => {
     const stu = db.students.find(s => s.student_code === code);
     if (!stu) return;
-    if (!confirm(`តើអ្នកពិតជាចង់លុបសិស្ស «${stu.khmer_name}» (${code}) មែនឬទេ?\nវត្តមាន និងពិន្ទុរបស់សិស្សនេះក៏នឹងត្រូវលុបផងដែរ។`)) return;
     const now = utcNowIso();
     db.attendance.filter(a => a.student_code === code).forEach(a => recordDelete('attendance', { student_code: code, date: a.date }, now));
     db.scores.filter(sc => sc.student_code === code).forEach(sc => recordDelete('scores', { student_code: code, exam_period: sc.exam_period }, now));
@@ -1102,11 +1255,9 @@
 
   window.__delClass = (name) => {
     if (db.classes.length <= 1) {
-      alert('ប្រព័ន្ធត្រូវមានថ្នាក់រៀនយ៉ាងហោចណាស់ ១!');
+      showToast('ប្រព័ន្ធត្រូវមានថ្នាក់រៀនយ៉ាងហោចណាស់ ១!');
       return;
     }
-    const cnt = db.students.filter(s => s.class_name === name).length;
-    if (!confirm(`តើអ្នកចង់លុបថ្នាក់ «${name}» (មានសិស្ស ${cnt} នាក់) មែនឬទេ?\nទិន្នន័យសិស្ស វត្តមាន និងពិន្ទុរបស់ថ្នាក់នេះនឹងត្រូវលុប។`)) return;
     const now = utcNowIso();
     const stuCodes = new Set(db.students.filter(s => s.class_name === name).map(s => s.student_code));
     db.attendance.filter(a => stuCodes.has(a.student_code)).forEach(a => recordDelete('attendance', { student_code: a.student_code, date: a.date }, now));
@@ -1169,7 +1320,7 @@
       const cls = document.getElementById('stuClassFilter').value;
       const list = db.students.filter(s => cls === 'ទាំងអស់' || s.class_name === cls);
       downloadCsv('students_list.csv', [
-        ['ល.រ', 'អត្តលេខ', 'ឈ្មោះខ្មែរ', 'ឈ្មោះឡាតាំង', 'ភេទ', 'ថ្ងៃកំណើត', 'ទីកន្លែងកំណើត', 'ថ្នាក់', 'ទូរស័ព្ទ', 'ឪពុក', 'មុខរបរឪពុក', 'ម្តាយ', 'មុខរបរម្តាយ', 'អាសយដ្ឋាន'],
+        ['ល.រ', 'អត្តលេខ', 'ឈ្មោះខ្មែរ', 'ឈ្មោះឡាតាំង', 'ភេទ', 'ថ្ងៃកំណើត', 'ទីកន្លែងកំណើត', 'ថ្នាក់', 'ទូរស័ព្ទ', 'ឪពុក', 'មុខរបរឪពុក', 'ម្តាយ', 'មុខរបរម្តាយ', 'ទីលំនៅបច្ចុប្បន្ន'],
         ...list.map((s, i) => [i + 1, s.student_code, s.khmer_name, s.latin_name, s.gender, s.dob, s.pob, s.class_name, s.phone, s.father_name, s.father_job, s.mother_name, s.mother_job, s.address])
       ]);
     };
@@ -1281,6 +1432,21 @@
       });
       syncWithCloud(true);
     };
+    document.getElementById('copyPhoneLinkBtn').onclick = async () => {
+      const url = normalizeSupabaseUrl(document.getElementById('sbUrlInput').value) || loadCloudCfg().supabase_url;
+      const key = (document.getElementById('sbKeyInput').value || '').trim() || loadCloudCfg().supabase_key;
+      if (!url || !key) {
+        alert('សូមបញ្ចូល Supabase URL និង API Key ជាមុនសិន!');
+        return;
+      }
+      const shareUrl = `${window.location.origin}${window.location.pathname}#sb_url=${encodeURIComponent(url)}&sb_key=${encodeURIComponent(key)}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('បានចម្លងតំណភ្ជាប់! បើក Link នេះលើទូរស័ព្ទដើម្បីភ្ជាប់ស្វ័យប្រវត្តិ');
+      } catch (_) {
+        prompt('ចម្លងតំណភ្ជាប់នេះទៅបើកលើទូរស័ព្ទ:', shareUrl);
+      }
+    };
     document.getElementById('resetDemoBtn').onclick = () => {
       if (!confirm('តើអ្នកពិតជាចង់ផ្ទុកទិន្នន័យគំរូដើមឡើងវិញមែនឬទេ?')) return;
       db = createSeedDb();
@@ -1289,14 +1455,29 @@
       showToast('បានផ្ទុកទិន្នន័យគំរូឡើងវិញ!');
     };
 
+    const configuredFromLink = applyCloudCfgFromHash();
     renderDashboard();
     const cfg = loadCloudCfg();
     if (isCloudConfigured(cfg)) {
       setCloudUiState('online', '☁ បានភ្ជាប់ Supabase');
-      if (cfg.auto_sync) syncWithCloud(false);
+      if (cfg.auto_sync || configuredFromLink) syncWithCloud(false);
     } else {
       setCloudUiState('offline', 'រក្សាទុកក្នុងម៉ាស៊ីន');
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const curCfg = loadCloudCfg();
+      if (isCloudConfigured(curCfg) && curCfg.auto_sync && Date.now() - lastAutoSyncAt > 15000) {
+        syncWithCloud(false);
+      }
+    });
+    window.addEventListener('online', () => {
+      const curCfg = loadCloudCfg();
+      if (isCloudConfigured(curCfg) && curCfg.auto_sync) {
+        syncWithCloud(false);
+      }
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);
